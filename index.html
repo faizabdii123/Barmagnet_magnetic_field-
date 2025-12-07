@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Magnetic Field Simulation</title>
+    <style>
+        :root {
+            --bg-color: #0d1117;
+            --panel-bg: #161b22;
+            --border-color: #30363d;
+            --text-main: #c9d1d9;
+            --text-muted: #8b949e;
+            --accent-color: #238636;
+            --accent-hover: #2ea043;
+            --blue-accent: #58a6ff;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Header */
+        header {
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border-color);
+            background: var(--panel-bg);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-shrink: 0;
+            z-index: 10;
+        }
+
+        h1 { font-size: 1.2rem; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+        .subtitle { font-size: 0.8rem; color: var(--text-muted); display: none; }
+        @media (min-width: 768px) { .subtitle { display: inline-block; margin-left: 10px; } }
+
+        /* Main Layout */
+        .main-container {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+            flex-direction: column;
+            position: relative;
+        }
+
+        @media (min-width: 900px) { .main-container { flex-direction: row; } }
+
+        /* Canvas Area */
+        .canvas-wrapper {
+            flex: 1;
+            background-color: #010409;
+            position: relative;
+            overflow: hidden;
+            cursor: move; /* Indicates panning */
+        }
+
+        canvas { display: block; }
+
+        /* Controls Sidebar */
+        .controls-panel {
+            width: 100%;
+            background: var(--panel-bg);
+            border-top: 1px solid var(--border-color);
+            padding: 20px;
+            overflow-y: auto;
+            flex-shrink: 0;
+            max-height: 40vh;
+            z-index: 5;
+        }
+
+        @media (min-width: 900px) {
+            .controls-panel {
+                width: 320px;
+                border-top: none;
+                border-left: 1px solid var(--border-color);
+                height: 100%;
+                max-height: none;
+            }
+        }
+
+        /* Elements */
+        .control-group { margin-bottom: 20px; }
+        label { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 0.9rem; font-weight: 600; color: var(--text-main); }
+        .val-display { color: var(--blue-accent); font-family: monospace; }
+
+        input[type="range"] {
+            width: 100%; height: 6px; background: #30363d; border-radius: 3px; outline: none; -webkit-appearance: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 18px; height: 18px; background: var(--blue-accent); border-radius: 50%; cursor: pointer; border: 2px solid var(--bg-color);
+        }
+
+        /* View Mode Buttons */
+        .view-modes {
+            display: flex; background: #0d1117; border: 1px solid var(--border-color); border-radius: 6px; padding: 2px; margin-bottom: 20px;
+        }
+        .view-mode-btn {
+            flex: 1; background: transparent; border: none; color: var(--text-muted); padding: 8px; font-size: 0.85rem; cursor: pointer; border-radius: 4px; transition: all 0.2s;
+        }
+        .view-mode-btn.active { background: var(--border-color); color: var(--text-main); font-weight: 600; }
+
+        /* Zoom Controls */
+        .zoom-controls {
+            display: flex; gap: 10px; margin-bottom: 20px;
+        }
+        .zoom-btn {
+            flex: 1; background: #21262d; color: var(--text-main); border: 1px solid var(--border-color); padding: 8px; border-radius: 6px; cursor: pointer; font-weight: bold;
+        }
+        .zoom-btn:hover { background: #30363d; }
+
+        /* Toggles */
+        .toggle-row { display: flex; align-items: center; margin-bottom: 12px; cursor: pointer; }
+        .toggle-row input { margin-right: 10px; accent-color: var(--accent-color); }
+
+        /* Action Buttons */
+        .action-btns { display: flex; gap: 10px; margin-top: 20px; }
+        button.btn-primary, button.btn-secondary {
+            flex: 1; padding: 10px; border-radius: 6px; font-weight: 600; font-size: 0.9rem; cursor: pointer; border: 1px solid rgba(240, 246, 252, 0.1);
+        }
+        button.btn-primary { background-color: var(--accent-color); color: white; }
+        button.btn-secondary { background-color: #21262d; color: var(--text-main); }
+        
+        .legend { display: flex; gap: 15px; margin-bottom: 15px; font-size: 0.8rem; }
+        .legend-item { display: flex; align-items: center; gap: 5px; }
+        .dot { width: 10px; height: 10px; border-radius: 50%; }
+
+        /* Reset View Overlay */
+        .reset-view-hint {
+            position: absolute; top: 10px; left: 10px; 
+            background: rgba(0,0,0,0.6); padding: 5px 10px; border-radius: 4px; font-size: 0.8rem; pointer-events: none; opacity: 0; transition: opacity 0.3s;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>
+            <svg height="24" viewBox="0 0 24 24" width="24" fill="#c9d1d9"><path d="M11.999 1.75a1.75 1.75 0 0 1 1.75 1.75v17a1.75 1.75 0 0 1-3.5 0v-17a1.75 1.75 0 0 1 1.75-1.75Zm-6.5 2.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Zm13 0a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Z"></path></svg>
+            MagnetSim v2.2
+        </h1>
+    </header>
+
+    <div class="main-container">
+        <div class="canvas-wrapper" id="canvasContainer">
+            <div class="reset-view-hint" id="zoomHint">Zoom: 1.0x</div>
+            <canvas id="canvas"></canvas>
+        </div>
+
+        <div class="controls-panel">
+            
+            <div class="view-modes">
+                <button class="view-mode-btn active" data-mode="lines">Field Lines</button>
+                <button class="view-mode-btn" data-mode="arrows">Vectors</button>
+                <button class="view-mode-btn" data-mode="filings">Iron Filings</button>
+            </div>
+
+            <div class="control-group">
+                <label>Zoom Control</label>
+                <div class="zoom-controls">
+                    <button class="zoom-btn" id="zoomOut">In (-)</button>
+                    <button class="zoom-btn" style="background:transparent; border:none; cursor:default;" id="zoomDisplay">100%</button>
+                    <button class="zoom-btn" id="zoomIn">Out (+)</button>
+                </div>
+            </div>
+
+            <div class="control-group">
+                <label>Strength <span class="val-display" id="strVal">1500</span></label>
+                <input type="range" id="strength" min="500" max="5000" value="1500">
+            </div>
+
+            <div class="control-group">
+                <label>Rotation <span class="val-display" id="rotVal">0°</span></label>
+                <input type="range" id="rotation" min="0" max="360" value="0">
+            </div>
+
+            <div class="control-group">
+                <label>Line Density <span class="val-display" id="lineVal">32</span></label>
+                <input type="range" id="lineCount" min="8" max="80" value="32">
+            </div>
+
+            <label class="toggle-row">
+                <input type="checkbox" id="animate" checked>
+                <span>Animate Flow</span>
+            </label>
+            <label class="toggle-row">
+                <input type="checkbox" id="showColor">
+                <span>Heatmap Mode</span>
+            </label>
+
+            <div class="action-btns">
+                <button class="btn-primary" id="resetBtn">Reset View</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const container = document.getElementById('canvasContainer');
+
+    // Camera State
+    let camera = {
+        x: 0,
+        y: 0,
+        zoom: 1
+    };
+
+    // Physics State
+    let width, height;
+    let magnet = { 
+        x: 0, // Relative to center (0,0)
+        y: 0, 
+        w: 140, 
+        h: 50, 
+        angle: 0, 
+        strength: 1500 
+    };
+
+    let config = {
+        mode: 'lines',
+        lineCount: 32,
+        animate: true,
+        heatmap: false,
+        arrowSpacing: 40
+    };
+
+    let animationOffset = 0;
+    
+    // Interaction State
+    let isDraggingMagnet = false;
+    let isPanning = false;
+    let lastMouse = { x: 0, y: 0 };
+    let dragOffset = { x: 0, y: 0 };
+    let filings = [];
+
+    // --- Initialization & Resizing ---
+    
+    function resize() {
+        width = container.clientWidth;
+        height = container.clientHeight;
+        const dpr = window.devicePixelRatio || 1;
+        
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+        
+        // IMPORTANT: We do NOT scale ctx here anymore because we handle camera zoom manually
+        // We just track the display size
+        canvas.style.width = width + 'px';
+        canvas.style.height = height + 'px';
+        
+        initFilings();
+    }
+
+    function initFilings() {
+        filings = [];
+        // Massive increase in count for better visibility
+        const count = 4000;
+        // Generate filings in a large area (world space)
+        const areaSize = 3000;
+        for(let i=0; i<count; i++) {
+            filings.push({
+                x: (Math.random() - 0.5) * areaSize,
+                y: (Math.random() - 0.5) * areaSize,
+                len: 6 + Math.random() * 8 // Slightly longer
+            });
+        }
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    // --- Transforms ---
+
+    // Convert Screen Coordinate (Pixels) to World Coordinate (Physics space)
+    function toWorld(screenX, screenY) {
+        // Adjust for DPR if necessary, but here we work in CSS pixels for logic
+        // Center of screen
+        const cx = width / 2;
+        const cy = height / 2;
+        
+        // (Screen - Center) / Zoom - CameraPan
+        const wx = (screenX - cx) / camera.zoom - camera.x;
+        const wy = (screenY - cy) / camera.zoom - camera.y;
+        return { x: wx, y: wy };
+    }
+
+    // --- Physics Engine ---
+
+    function getField(x, y) {
+        const rad = magnet.angle * Math.PI / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+
+        const poleDist = magnet.w / 2 * 0.85; 
+        
+        // Magnet is at magnet.x, magnet.y in World Space
+        const nx = magnet.x + poleDist * cos;
+        const ny = magnet.y + poleDist * sin;
+        const sx = magnet.x - poleDist * cos;
+        const sy = magnet.y - poleDist * sin;
+
+        const rnx = x - nx;
+        const rny = y - ny;
+        const distN = Math.sqrt(rnx*rnx + rny*rny);
+        const dN = Math.max(distN, 10); 
+        
+        const rsx = x - sx;
+        const rsy = y - sy;
+        const distS = Math.sqrt(rsx*rsx + rsy*rsy);
+        const dS = Math.max(distS, 10);
+
+        const magN = magnet.strength / (dN * dN * dN); 
+        const magS = magnet.strength / (dS * dS * dS);
+
+        const bx = (rnx * magN) - (rsx * magS);
+        const by = (rny * magN) - (rsy * magS);
+
+        return { x: bx, y: by, mag: Math.sqrt(bx*bx + by*by) };
+    }
+
+    // --- Drawing Functions ---
+
+    function drawMagnet() {
+        ctx.save();
+        ctx.translate(magnet.x, magnet.y);
+        ctx.rotate(magnet.angle * Math.PI / 180);
+
+        const hw = magnet.w / 2;
+        const hh = magnet.h / 2;
+
+        ctx.shadowColor = 'rgba(0,0,0,0.5)';
+        ctx.shadowBlur = 15;
+        ctx.shadowOffsetY = 5;
+
+        // North (Red)
+        ctx.fillStyle = '#ff4444';
+        ctx.beginPath();
+        ctx.moveTo(0, -hh);
+        ctx.lineTo(hw - 5, -hh);
+        ctx.quadraticCurveTo(hw, -hh, hw, -hh + 5);
+        ctx.lineTo(hw, hh - 5);
+        ctx.quadraticCurveTo(hw, hh, hw - 5, hh);
+        ctx.lineTo(0, hh);
+        ctx.closePath();
+        ctx.fill();
+
+        // South (Blue)
+        ctx.fillStyle = '#4444ff';
+        ctx.beginPath();
+        ctx.moveTo(0, -hh);
+        ctx.lineTo(-hw + 5, -hh);
+        ctx.quadraticCurveTo(-hw, -hh, -hw, -hh + 5);
+        ctx.lineTo(-hw, hh - 5);
+        ctx.quadraticCurveTo(-hw, hh, -hw + 5, hh);
+        ctx.lineTo(0, hh);
+        ctx.closePath();
+        ctx.fill();
+
+        // Labels
+        ctx.shadowColor = 'transparent';
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 16px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('N', hw/2, 0);
+        ctx.fillText('S', -hw/2, 0);
+
+        ctx.restore();
+    }
+
+    function getColor(magnitude) {
+        if (!config.heatmap) return config.mode === 'arrows' ? '#58a6ff' : '#4d5561';
+        const norm = Math.min(magnitude / 10, 1);
+        const hue = 240 - (norm * 240);
+        return `hsl(${hue}, 80%, 60%)`;
+    }
+
+    function drawLines() {
+        const poleDist = magnet.w / 2 * 0.85;
+        const rad = magnet.angle * Math.PI / 180;
+        
+        const startX = magnet.x + poleDist * Math.cos(rad);
+        const startY = magnet.y + poleDist * Math.sin(rad);
+
+        for (let i = 0; i < config.lineCount; i++) {
+            // Distribute start points around the North pole cap
+            const arc = Math.PI; // 180 degrees
+            const offsetAngle = rad - (arc/2) + (i / (config.lineCount-1)) * arc;
+            
+            // Start slightly outside the magnet N pole
+            let currX = startX + Math.cos(offsetAngle) * 15;
+            let currY = startY + Math.sin(offsetAngle) * 15;
+            
+            ctx.beginPath();
+            ctx.moveTo(currX, currY);
+
+            const points = [];
+            
+            // Increased steps to 3000 to ensure full loops
+            for(let step=0; step<3000; step++) {
+                const f = getField(currX, currY);
+                if (f.mag === 0) break;
+
+                const stepSize = 5; 
+                currX += (f.x / f.mag) * stepSize;
+                currY += (f.y / f.mag) * stepSize;
+
+                // Stop if we hit the South Pole area (or magnet body)
+                const dx = currX - magnet.x;
+                const dy = currY - magnet.y;
+                const localX = dx * Math.cos(-rad) - dy * Math.sin(-rad);
+                const localY = dx * Math.sin(-rad) + dy * Math.cos(-rad);
+                
+                // Hit detection box
+                if (Math.abs(localX) < magnet.w/2 && Math.abs(localY) < magnet.h/2) {
+                    points.push({x: currX, y: currY, mag: f.mag});
+                    break; 
+                }
+
+                // Cull points extremely far away to save perf
+                if (Math.abs(currX) > 2000 || Math.abs(currY) > 2000) break;
+
+                points.push({x: currX, y: currY, mag: f.mag});
+            }
+
+            if (points.length > 0) {
+                ctx.beginPath();
+                ctx.moveTo(points[0].x, points[0].y);
+                points.forEach(p => ctx.lineTo(p.x, p.y));
+                
+                ctx.strokeStyle = config.heatmap ? getColor(points[0].mag) : '#58a6ff';
+                ctx.lineWidth = config.heatmap ? 1.5 : 2;
+                if (!config.heatmap) {
+                    ctx.strokeStyle = 'rgba(88, 166, 255, 0.5)'; // Brighter blue for visibility
+                }
+                
+                ctx.stroke();
+
+                if (config.animate && points.length > 10) {
+                    const arrowSpacing = 60;
+                    const offset = (animationOffset) % arrowSpacing;
+                    for(let j=0; j<points.length-1; j++) {
+                        if (Math.floor(j) % arrowSpacing === Math.floor(offset)) {
+                            drawArrowHead(points[j], points[j+1]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    function drawArrowHead(p1, p2) {
+        const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+        const len = 5 / camera.zoom; // Scale arrow with zoom so it doesn't get huge
+        const actualLen = Math.max(len, 4); 
+
+        ctx.save();
+        ctx.translate(p1.x, p1.y);
+        ctx.rotate(angle);
+        ctx.fillStyle = config.heatmap ? getColor(p1.mag) : '#c9d1d9';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-actualLen, -actualLen/2);
+        ctx.lineTo(-actualLen, actualLen/2);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    function drawVectors() {
+        // Draw grid based on view bounds
+        const startX = -width/camera.zoom - camera.x;
+        const endX = width/camera.zoom - camera.x + width;
+        // Optimization: Just draw a fixed grid around the magnet in world space
+        const range = 1000;
+        const density = 40;
+        
+        for(let x=-range; x<range; x+=density) {
+            for(let y=-range; y<range; y+=density) {
+                // World Space coords
+                const wx = x + Math.round(camera.x/density)*density; // Parallax trick? No, just fixed grid
+                const wy = y + Math.round(camera.y/density)*density;
+
+                // Only draw if visible (roughly)
+                // Skip logic for simplicity, just draw around magnet
+                const f = getField(x, y);
+                
+                // Skip inside magnet
+                const dx = x - magnet.x;
+                const dy = y - magnet.y;
+                if (dx*dx + dy*dy < 2000) continue;
+
+                const angle = Math.atan2(f.y, f.x);
+                
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(angle);
+                
+                ctx.strokeStyle = getColor(f.mag);
+                ctx.fillStyle = ctx.strokeStyle;
+                ctx.lineWidth = 2;
+                
+                ctx.beginPath();
+                ctx.moveTo(-8, 0);
+                ctx.lineTo(8, 0);
+                ctx.stroke();
+                
+                ctx.beginPath();
+                ctx.moveTo(8, 0);
+                ctx.lineTo(4, -3);
+                ctx.lineTo(4, 3);
+                ctx.fill();
+                
+                ctx.restore();
+            }
+        }
+    }
+
+    function drawFilings() {
+        // Thick strokes for visibility
+        ctx.lineWidth = 1.5;
+
+        filings.forEach(filing => {
+            const f = getField(filing.x, filing.y);
+            const angle = Math.atan2(f.y, f.x);
+            
+            // Check if inside magnet
+            const dx = filing.x - magnet.x;
+            const dy = filing.y - magnet.y;
+            // Simple circular distance check for performance
+            if (dx*dx + dy*dy < 2500) return;
+
+            ctx.save();
+            ctx.translate(filing.x, filing.y);
+            ctx.rotate(angle);
+            
+            // Increased base opacity for visibility
+            const alpha = Math.min(f.mag / 2 + 0.5, 1);
+            
+            if (config.heatmap) {
+                 ctx.strokeStyle = getColor(f.mag);
+            } else {
+                // High contrast color
+                ctx.strokeStyle = `rgba(230, 240, 255, ${alpha})`;
+            }
+            
+            ctx.beginPath();
+            ctx.moveTo(-filing.len/2, 0);
+            ctx.lineTo(filing.len/2, 0);
+            ctx.stroke();
+            ctx.restore();
+        });
+        
+        // Reset line width
+        ctx.lineWidth = 1;
+    }
+
+    function loop() {
+        const dpr = window.devicePixelRatio || 1;
+        
+        // Clear screen
+        ctx.setTransform(1, 0, 0, 1, 0, 0); // Reset transform to clear
+        ctx.fillStyle = '#0d1117';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Apply Camera Transform
+        // Center the camera
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // Handle High DPI
+        
+        ctx.translate(width/2, height/2); // Move origin to center of screen
+        ctx.scale(camera.zoom, camera.zoom); // Zoom
+        ctx.translate(camera.x, camera.y); // Pan
+
+        // Draw World
+        
+        // Grid Lines (World Space)
+        ctx.strokeStyle = '#161b22';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        const gridSize = 100;
+        // Draw a large grid
+        for(let i=-2000; i<=2000; i+=gridSize) {
+            ctx.moveTo(i, -2000); ctx.lineTo(i, 2000);
+            ctx.moveTo(-2000, i); ctx.lineTo(2000, i);
+        }
+        ctx.stroke();
+
+        if (config.animate) animationOffset += 1;
+
+        if (config.mode === 'lines') drawLines();
+        else if (config.mode === 'arrows') drawVectors();
+        else if (config.mode === 'filings') drawFilings();
+
+        drawMagnet();
+
+        requestAnimationFrame(loop);
+    }
+
+    // --- Interaction ---
+
+    function handleStart(x, y) {
+        const world = toWorld(x, y);
+        const dx = world.x - magnet.x;
+        const dy = world.y - magnet.y;
+        
+        // Hit test magnet
+        if (Math.sqrt(dx*dx + dy*dy) < 80) {
+            isDraggingMagnet = true;
+            dragOffset = { x: dx, y: dy };
+            container.style.cursor = 'grabbing';
+        } else {
+            isPanning = true;
+            lastMouse = { x: x, y: y }; // Screen space for panning
+            container.style.cursor = 'move';
+        }
+    }
+
+    function handleMove(x, y) {
+        if (isDraggingMagnet) {
+            const world = toWorld(x, y);
+            magnet.x = world.x - dragOffset.x;
+            magnet.y = world.y - dragOffset.y;
+        } else if (isPanning) {
+            const dx = (x - lastMouse.x) / camera.zoom;
+            const dy = (y - lastMouse.y) / camera.zoom;
+            camera.x += dx;
+            camera.y += dy;
+            lastMouse = { x, y };
+        }
+    }
+
+    function handleEnd() {
+        isDraggingMagnet = false;
+        isPanning = false;
+        container.style.cursor = 'default';
+    }
+
+    function handleZoom(delta) {
+        const oldZoom = camera.zoom;
+        if (delta > 0) camera.zoom *= 1.1;
+        else camera.zoom /= 1.1;
+        
+        // Clamp
+        camera.zoom = Math.min(Math.max(camera.zoom, 0.2), 5);
+        
+        // Update UI
+        document.getElementById('zoomDisplay').innerText = Math.round(camera.zoom * 100) + '%';
+        
+        const hint = document.getElementById('zoomHint');
+        hint.innerText = `Zoom: ${camera.zoom.toFixed(1)}x`;
+        hint.style.opacity = 1;
+        setTimeout(() => hint.style.opacity = 0, 1500);
+    }
+
+    // Mouse
+    canvas.addEventListener('mousedown', e => {
+        const rect = canvas.getBoundingClientRect();
+        handleStart(e.clientX - rect.left, e.clientY - rect.top);
+    });
+    window.addEventListener('mousemove', e => {
+        const rect = canvas.getBoundingClientRect();
+        handleMove(e.clientX - rect.left, e.clientY - rect.top);
+    });
+    window.addEventListener('mouseup', handleEnd);
+
+    // Wheel Zoom
+    canvas.addEventListener('wheel', e => {
+        e.preventDefault();
+        handleZoom(e.deltaY < 0 ? 1 : -1);
+    }, { passive: false });
+
+    // Touch
+    canvas.addEventListener('touchstart', e => {
+        e.preventDefault();
+        if (e.touches.length === 1) {
+            const rect = canvas.getBoundingClientRect();
+            const touch = e.touches[0];
+            handleStart(touch.clientX - rect.left, touch.clientY - rect.top);
+        }
+    }, {passive: false});
+
+    canvas.addEventListener('touchmove', e => {
+        e.preventDefault();
+        if (e.touches.length === 1) {
+            const rect = canvas.getBoundingClientRect();
+            const touch = e.touches[0];
+            handleMove(touch.clientX - rect.left, touch.clientY - rect.top);
+        }
+    }, {passive: false});
+    
+    window.addEventListener('touchend', handleEnd);
+
+    // UI Bindings
+    document.querySelectorAll('.view-mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.view-mode-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            config.mode = btn.dataset.mode;
+        });
+    });
+
+    document.getElementById('zoomIn').addEventListener('click', () => handleZoom(1));
+    document.getElementById('zoomOut').addEventListener('click', () => handleZoom(-1));
+
+    document.getElementById('strength').addEventListener('input', (e) => {
+        magnet.strength = parseInt(e.target.value);
+        document.getElementById('strVal').innerText = magnet.strength;
+    });
+
+    document.getElementById('rotation').addEventListener('input', (e) => {
+        magnet.angle = parseInt(e.target.value);
+        document.getElementById('rotVal').innerText = magnet.angle + '°';
+    });
+
+    document.getElementById('lineCount').addEventListener('input', (e) => {
+        config.lineCount = parseInt(e.target.value);
+        document.getElementById('lineVal').innerText = config.lineCount;
+    });
+
+    document.getElementById('animate').addEventListener('change', (e) => config.animate = e.target.checked);
+    document.getElementById('showColor').addEventListener('change', (e) => config.heatmap = e.target.checked);
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+        camera = { x: 0, y: 0, zoom: 1 };
+        magnet.x = 0;
+        magnet.y = 0;
+        magnet.angle = 0;
+        document.getElementById('rotation').value = 0;
+        document.getElementById('rotVal').innerText = '0°';
+        document.getElementById('zoomDisplay').innerText = '100%';
+    });
+
+    // Start
+    loop();
+
+</script>
+</body>
+</html>
+
+
